@@ -143,7 +143,11 @@ func main() {
 
 	addr := os.Getenv("TELEFAM_LISTEN_ADDR")
 	if addr == "" {
-		addr = ":8443"
+		if port := os.Getenv("PORT"); port != "" {
+			addr = ":" + port
+		} else {
+			addr = ":8080"
+		}
 	}
 
 	srv := &http.Server{

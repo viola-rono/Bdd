@@ -1,8 +1,8 @@
 package cgo
 
 /*
-#cgo CFLAGS: -I../../../core-engine/include
-#cgo LDFLAGS: -L../../../core-engine/build -ltelefam_engine -Wl,-rpath,$ORIGIN
+#cgo CFLAGS: -I../../../../core-engine/include
+#cgo LDFLAGS: -L../../../../core-engine/build -ltelefam_engine -Wl,-rpath,$ORIGIN
 #include "telefam_c_api.h"
 #include <stdlib.h>
 */
