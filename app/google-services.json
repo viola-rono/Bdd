@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "300930291746",
+    "project_id": "telefem-68516",
+    "storage_bucket": "telefem-68516.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:300930291746:android:bd59604aa64bb25b1d527b",
+        "android_client_info": {
+          "package_name": "com.telefam.company.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBfIBz4KxTPcgGunnWEVvxGxe1jcwpCUY8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
