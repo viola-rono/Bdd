@@ -1,0 +1,8 @@
+{application, telefam_rate, [
+    {description, "Telefam distributed OTP rate limiter and cooldown supervisor"},
+    {vsn, "1.0.0"},
+    {registered, [telefam_sup, telefam_rate_limiter]},
+    {mod, {telefam_app, []}},
+    {applications, [kernel, stdlib]},
+    {env, []}
+]}.

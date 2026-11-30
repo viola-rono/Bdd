@@ -1,0 +1,6 @@
+{
+  "name": "Telefam",
+  "description": "Telefam secure authentication and communications platform powered by a high-performance C++ core engine, Go gateway, and Erlang rate-limiting backend.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="file" path="telefam_vault.enc" />
+    <exclude domain="file" path="telefam_cooldown.enc" />
+    <exclude domain="sharedpref" path="." />
+</full-backup-content>
