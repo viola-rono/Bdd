@@ -26,6 +26,7 @@ type ContactUserDto struct {
 	Country           string `json:"country"`
 	RelationshipState string `json:"relationship_state"` // NONE, FOLLOWING, FOLLOW_BACK, FRIENDS
 	SuggestionScore   int    `json:"suggestion_score"`
+	AvatarBase64      string `json:"avatar_base64"`
 }
 
 type SyncContactsRequest struct {
@@ -166,6 +167,8 @@ func (h *ContactsHandler) Discover(w http.ResponseWriter, r *http.Request) {
 					p.encrypted_full_name,
 					p.encrypted_username,
 					p.encrypted_location,
+					COALESCE(av.upload_fingerprint, ''),
+					av.compressed_encrypted,
 					CASE
 						WHEN mf.followee_id IS NOT NULL AND mr.follower_id IS NOT NULL THEN 'FRIENDS'
 						WHEN mf.followee_id IS NOT NULL THEN 'FOLLOWING'
@@ -175,6 +178,8 @@ func (h *ContactsHandler) Discover(w http.ResponseWriter, r *http.Request) {
 					COALESCE(fof.mutual_links, 0) + COALESCE(cm.match_score, 0) AS base_score
 				FROM telefam_accounts a
 				JOIN telefam_profiles p ON p.account_id = a.account_id
+				LEFT JOIN telefam_media_uploads av
+					ON av.upload_id = p.avatar_upload_id AND av.account_id = a.account_id AND av.media_kind = 'avatar'
 				LEFT JOIN my_following mf ON mf.followee_id = a.account_id
 				LEFT JOIN my_followers mr ON mr.follower_id = a.account_id
 				LEFT JOIN fof ON fof.candidate_id = a.account_id
@@ -190,10 +195,11 @@ func (h *ContactsHandler) Discover(w http.ResponseWriter, r *http.Request) {
 			if qErr == nil {
 				defer rows.Close()
 				for rows.Next() {
-					var uid, rel string
+					var uid, avatarFingerprint, rel string
+					var avatarSealed []byte
 					var encName, encUser, encLoc []byte
 					var score int
-					if rows.Scan(&uid, &encName, &encUser, &encLoc, &rel, &score) != nil {
+					if rows.Scan(&uid, &encName, &encUser, &encLoc, &avatarFingerprint, &avatarSealed, &rel, &score) != nil {
 						continue
 					}
 					nameBytes, errN := h.Engine.OpenAtRest(encName, []byte("profile:name:v1"))
@@ -232,6 +238,7 @@ func (h *ContactsHandler) Discover(w http.ResponseWriter, r *http.Request) {
 							continue
 						}
 					}
+					avatarBase64 := sealedAvatarThumbnailBase64(h.Engine, avatarSealed, avatarFingerprint)
 					users = append(users, ContactUserDto{
 						UserID:            uid,
 						DisplayName:       displayName,
@@ -239,6 +246,7 @@ func (h *ContactsHandler) Discover(w http.ResponseWriter, r *http.Request) {
 						Country:           country,
 						RelationshipState: rel,
 						SuggestionScore:   score,
+						AvatarBase64:      avatarBase64,
 					})
 				}
 			}

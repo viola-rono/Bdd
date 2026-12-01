@@ -151,6 +151,7 @@ fun TelefamMessageStatusIcon(
 ) {
     val cd = when (status) {
         MessageDeliveryStatus.SENDING -> stringResource(R.string.cd_chat_status_sending)
+        MessageDeliveryStatus.FAILED -> "Message failed to send"
         MessageDeliveryStatus.SENT -> stringResource(R.string.cd_chat_status_sent)
         MessageDeliveryStatus.DELIVERED -> stringResource(R.string.cd_chat_status_delivered)
         MessageDeliveryStatus.SEEN -> stringResource(R.string.cd_chat_status_seen)
@@ -164,6 +165,14 @@ fun TelefamMessageStatusIcon(
                 modifier = modifier
                     .semantics { contentDescription = cd }
                     .testTag("msg_status_sending")
+            )
+        }
+        MessageDeliveryStatus.FAILED -> {
+            Text(
+                text = "!",
+                color = Color.Red,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                modifier = modifier.semantics { contentDescription = cd }
             )
         }
         MessageDeliveryStatus.SENT -> {

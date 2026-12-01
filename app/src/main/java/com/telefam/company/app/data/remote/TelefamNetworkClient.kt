@@ -2,6 +2,7 @@ package com.telefam.company.app.data.remote
 
 import com.squareup.moshi.Moshi
 import com.telefam.company.app.BuildConfig
+import okhttp3.Authenticator
 import okhttp3.ConnectionSpec
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
@@ -26,8 +27,11 @@ object TelefamNetworkClient {
         return "$wss/v1/chats/ws"
     }
 
-    fun createOkHttpClient(deviceFingerprintProvider: () -> String): OkHttpClient {
-        return OkHttpClient.Builder()
+    fun createOkHttpClient(
+        deviceFingerprintProvider: () -> String,
+        authenticator: Authenticator? = null
+    ): OkHttpClient {
+        val builder = OkHttpClient.Builder()
             .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS, ConnectionSpec.RESTRICTED_TLS))
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
@@ -41,7 +45,8 @@ object TelefamNetworkClient {
                     .build()
                 chain.proceed(req)
             }
-            .build()
+        if (authenticator != null) builder.authenticator(authenticator)
+        return builder.build()
     }
 
     fun createAuthApi(

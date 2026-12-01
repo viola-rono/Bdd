@@ -188,17 +188,28 @@ class TelefamOwnerProfileViewModel(
                 showNotice("An error has occurred while processing the photo.")
                 return@launch
             }
-            val avatarBmp = authRepository.mediaSanitizer.loadCachedAvatarBitmap()
-            _uiState.update {
-                it.copy(
-                    pendingCropBitmap = null,
-                    avatarBitmap = avatarBmp,
-                    isProcessingMedia = false
-                )
-            }
             val currentProfile = _uiState.value.profile
-            if (currentProfile != null) {
-                authRepository.editOwnerProfile(currentProfile, sanitized)
+            if (currentProfile == null) {
+                _uiState.update { it.copy(pendingCropBitmap = null, isProcessingMedia = false) }
+                showNotice("Unable to save your profile photo. Please try again.")
+                return@launch
+            }
+            when (val result = authRepository.editOwnerProfile(currentProfile, sanitized)) {
+                is TelefamAuthResult.Success -> {
+                    val avatarBmp = authRepository.mediaSanitizer.loadCachedAvatarBitmap()
+                    _uiState.update {
+                        it.copy(
+                            pendingCropBitmap = null,
+                            avatarBitmap = avatarBmp,
+                            profile = result.data,
+                            isProcessingMedia = false
+                        )
+                    }
+                }
+                is TelefamAuthResult.Failure -> {
+                    _uiState.update { it.copy(pendingCropBitmap = null, isProcessingMedia = false) }
+                    showNotice(result.userMessage)
+                }
             }
         }
     }
@@ -243,14 +254,21 @@ class TelefamOwnerProfileViewModel(
             backgroundUploadsCache.clear()
             backgroundUploadsCache.addAll(mergedUploads)
 
-            authRepository.saveBackgroundPhotos(backgroundUploadsCache.toList())
-            val bitmaps = authRepository.mediaSanitizer.loadCachedBackgroundBitmaps()
-            _uiState.update {
-                it.copy(
-                    backgroundBitmaps = bitmaps,
-                    isProcessingMedia = false,
-                    showBackgroundsSheet = false
-                )
+            when (val result = authRepository.saveBackgroundPhotos(backgroundUploadsCache.toList())) {
+                is TelefamAuthResult.Success -> {
+                    val bitmaps = authRepository.mediaSanitizer.loadCachedBackgroundBitmaps()
+                    _uiState.update {
+                        it.copy(
+                            backgroundBitmaps = bitmaps,
+                            isProcessingMedia = false,
+                            showBackgroundsSheet = false
+                        )
+                    }
+                }
+                is TelefamAuthResult.Failure -> {
+                    _uiState.update { it.copy(isProcessingMedia = false) }
+                    showNotice(result.userMessage)
+                }
             }
         }
     }
@@ -266,18 +284,26 @@ class TelefamOwnerProfileViewModel(
             }
             backgroundUploadsCache.clear()
             backgroundUploadsCache.addAll(uploads)
-            authRepository.saveBackgroundPhotos(uploads)
-
-            val reloaded = authRepository.mediaSanitizer.loadCachedBackgroundBitmaps()
-            _uiState.update { it.copy(backgroundBitmaps = reloaded) }
+            when (val result = authRepository.saveBackgroundPhotos(uploads)) {
+                is TelefamAuthResult.Success -> {
+                    val reloaded = authRepository.mediaSanitizer.loadCachedBackgroundBitmaps()
+                    _uiState.update { it.copy(backgroundBitmaps = reloaded) }
+                }
+                is TelefamAuthResult.Failure -> showNotice(result.userMessage)
+            }
         }
     }
 
     fun clearBackgroundPhotos() {
         viewModelScope.launch {
             backgroundUploadsCache.clear()
-            authRepository.saveBackgroundPhotos(emptyList())
-            _uiState.update { it.copy(backgroundBitmaps = emptyList(), showBackgroundsSheet = false) }
+            when (val result = authRepository.saveBackgroundPhotos(emptyList())) {
+                is TelefamAuthResult.Success -> {
+                    backgroundUploadsCache.clear()
+                    _uiState.update { it.copy(backgroundBitmaps = emptyList(), showBackgroundsSheet = false) }
+                }
+                is TelefamAuthResult.Failure -> showNotice(result.userMessage)
+            }
         }
     }
 

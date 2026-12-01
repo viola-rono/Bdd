@@ -57,12 +57,14 @@ import java.util.UUID
 
 enum class MessageDeliveryStatus(val wire: String) {
     SENDING("sending"),
+    FAILED("failed"),
     SENT("sent"),
     DELIVERED("delivered"),
     SEEN("seen");
 
     companion object {
         fun fromWire(raw: String): MessageDeliveryStatus = when (raw.lowercase()) {
+            "failed" -> FAILED
             "sent" -> SENT
             "delivered" -> DELIVERED
             "seen" -> SEEN
@@ -1286,8 +1288,8 @@ class TelefamChatRepository(
         val openRes = runCatching {
             api.openConversation(bearer, OpenConversationRequestDto(peerUserId))
         }.getOrNull() ?: return false
-        if (openRes.code() == 403) {
-            chatDao.updateMessageStatus(messageId, MessageDeliveryStatus.SENT.wire)
+        if (openRes.code() == 400 || openRes.code() == 403) {
+            markMessageFailed(messageId)
             return true
         }
         val serverConvId = openRes.body()?.conversationId
@@ -1325,9 +1327,10 @@ class TelefamChatRepository(
 
         if (res.code() == 429) {
             // Security lockout or risk block
-            if (res.code() == 429) return false
+            return false
         }
         if (res.code() == 403 || res.code() == 400) {
+            markMessageFailed(messageId)
             return true
         }
         val ack = res.body()?.message ?: return false
@@ -1352,6 +1355,11 @@ class TelefamChatRepository(
         }
         audioEngine.playMessageSentSound()
         return true
+    }
+
+    private suspend fun markMessageFailed(messageId: String) {
+        chatDao.updateMessageStatus(messageId, MessageDeliveryStatus.FAILED.wire)
+        chatDao.updateConversationLastMessageStatus(messageId, MessageDeliveryStatus.FAILED.wire)
     }
 
     private suspend fun migrateOfflineConversationId(oldId: String, newId: String, ttlSec: Long) {

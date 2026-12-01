@@ -82,7 +82,8 @@ class TelefamAuthRepository(
     private val profiler: TelefamDeviceProfiler,
     private val rateLimiter: TelefamRateLimitEngine,
     private val vault: TelefamEncryptedVault,
-    val mediaSanitizer: TelefamMediaSanitizer
+    val mediaSanitizer: TelefamMediaSanitizer,
+    private val refreshApi: TelefamAuthApi = api
 ) {
     private val sessionFile = "telefam_vault.enc"
     private val profileFile = "telefam_profile.enc"
@@ -242,7 +243,7 @@ class TelefamAuthRepository(
         if (current.refreshToken.isBlank()) {
             return@withContext TelefamAuthResult.Failure("An error has occurred. Please try again.")
         }
-        runCatching { api.refreshSession(RefreshTokenRequestDto(current.refreshToken)) }.fold(
+        runCatching { refreshApi.refreshSession(RefreshTokenRequestDto(current.refreshToken)) }.fold(
             onSuccess = { response ->
                 val body = response.body()
                 if (response.isSuccessful && body != null) {
@@ -316,12 +317,8 @@ class TelefamAuthRepository(
             val mediaType = sanitizedAvatar.mimeType.toMediaType()
             val body = sanitizedAvatar.cleanBytes.toRequestBody(mediaType)
             val uploadRes = runCatching { api.uploadAvatar(bearer, body) }
-            uploadRes.onSuccess { res ->
-                if (res.isSuccessful && res.body() != null) {
-                    uploadId = res.body()!!.uploadId
-                }
-            }
-            if (uploadRes.isFailure || uploadRes.getOrNull()?.isSuccessful != true) {
+            uploadId = uploadRes.getOrNull()?.body()?.uploadId?.takeIf { it.isNotBlank() }
+            if (uploadRes.isFailure || uploadRes.getOrNull()?.isSuccessful != true || uploadId == null) {
                 return@withContext TelefamAuthResult.Failure("An error has occurred. Please try again.")
             }
         }
@@ -342,6 +339,7 @@ class TelefamAuthRepository(
             onSuccess = { response ->
                 if (response.isSuccessful && response.body()?.profileCompleted == true) {
                     val savedProfile = profile.copy(avatarFingerprint = sanitizedAvatar?.fingerprint ?: profile.avatarFingerprint)
+                    sanitizedAvatar?.let { mediaSanitizer.saveCompressedEncryptedAvatar(it.cleanBytes) }
                     persistCompressedEncryptedProfile(savedProfile)
                     markSessionProfileCompleted(session)
                     TelefamAuthResult.Success(savedProfile)
@@ -378,6 +376,8 @@ class TelefamAuthRepository(
                 followersCount = body.followersCount,
                 followingCount = body.followingCount
             )
+            mediaSanitizer.restoreServerAvatar(body.avatarBase64)
+            mediaSanitizer.restoreServerBackgrounds(body.backgroundImagesBase64)
             persistCompressedEncryptedProfile(merged)
             return@withContext merged
         }
@@ -391,16 +391,22 @@ class TelefamAuthRepository(
         val savedLocally = updated.copy(
             avatarFingerprint = sanitizedAvatar?.fingerprint ?: updated.avatarFingerprint
         )
-        persistCompressedEncryptedProfile(savedLocally)
-
-        val session = restoreSession() ?: return@withContext TelefamAuthResult.Success(savedLocally)
+        val session = restoreSession() ?: run {
+            if (sanitizedAvatar != null) {
+                return@withContext TelefamAuthResult.Failure("Sign in and try uploading your photo again.")
+            }
+            persistCompressedEncryptedProfile(savedLocally)
+            return@withContext TelefamAuthResult.Success(savedLocally)
+        }
         val bearer = "Bearer ${session.accessToken}"
         var uploadId: String? = null
         if (sanitizedAvatar != null) {
             val body = sanitizedAvatar.cleanBytes.toRequestBody(sanitizedAvatar.mimeType.toMediaType())
             val upRes = runCatching { api.uploadMedia(bearer, "avatar", body) }.getOrNull()
-            if (upRes != null && upRes.isSuccessful) {
-                uploadId = upRes.body()?.uploadId
+                ?: return@withContext TelefamAuthResult.Failure("Unable to upload your profile photo. Check your connection and try again.")
+            uploadId = upRes.body()?.uploadId?.takeIf { it.isNotBlank() }
+            if (!upRes.isSuccessful || uploadId == null) {
+                return@withContext TelefamAuthResult.Failure("Unable to upload your profile photo. Please try again.")
             }
         }
 
@@ -416,30 +422,38 @@ class TelefamAuthRepository(
             avatarUploadId = uploadId
         )
         val response = runCatching { api.editProfile(bearer, req) }.getOrNull()
-        if (response != null && !response.isSuccessful && response.code() in 400..429) {
-            return@withContext TelefamAuthResult.Failure("An error has occurred. Please check your details.")
+            ?: return@withContext TelefamAuthResult.Failure("Unable to save your profile. Check your connection and try again.")
+        if (!response.isSuccessful || response.body()?.profileCompleted != true) {
+            return@withContext TelefamAuthResult.Failure("Unable to save your profile. Please check your details and try again.")
         }
+        sanitizedAvatar?.let { mediaSanitizer.saveCompressedEncryptedAvatar(it.cleanBytes) }
+        persistCompressedEncryptedProfile(savedLocally)
         TelefamAuthResult.Success(savedLocally)
     }
 
     suspend fun saveBackgroundPhotos(uploads: List<SanitizedMediaUpload>): TelefamAuthResult<Int> = withContext(Dispatchers.IO) {
         val capped = uploads.take(5)
-        mediaSanitizer.saveCompressedEncryptedBackgrounds(capped.map { it.cleanBytes })
-
-        val session = restoreSession() ?: return@withContext TelefamAuthResult.Success(capped.size)
+        val session = restoreSession()
+            ?: return@withContext TelefamAuthResult.Failure("Sign in and try saving your background photos again.")
         val bearer = "Bearer ${session.accessToken}"
         val uploadIds = mutableListOf<String>()
         for (item in capped) {
             val body = item.cleanBytes.toRequestBody(item.mimeType.toMediaType())
             val res = runCatching { api.uploadMedia(bearer, "background", body) }.getOrNull()
-            val id = res?.body()?.uploadId
-            if (res != null && res.isSuccessful && !id.isNullOrBlank()) {
-                uploadIds.add(id)
+                ?: return@withContext TelefamAuthResult.Failure("Unable to upload a background photo. Check your connection and try again.")
+            val id = res.body()?.uploadId
+            if (!res.isSuccessful || id.isNullOrBlank()) {
+                return@withContext TelefamAuthResult.Failure("Unable to upload a background photo. Please try again.")
             }
+            uploadIds.add(id)
         }
-        if (uploadIds.size == capped.size) {
-            runCatching { api.saveProfileBackgrounds(bearer, SaveBackgroundsRequestDto(uploadIds)) }
+        val saveResponse = runCatching {
+            api.saveProfileBackgrounds(bearer, SaveBackgroundsRequestDto(uploadIds))
+        }.getOrNull() ?: return@withContext TelefamAuthResult.Failure("Unable to save background photos. Check your connection and try again.")
+        if (!saveResponse.isSuccessful || saveResponse.body()?.count != uploadIds.size) {
+            return@withContext TelefamAuthResult.Failure("Unable to save background photos. Please try again.")
         }
+        mediaSanitizer.saveCompressedEncryptedBackgrounds(capped.map { it.cleanBytes })
         TelefamAuthResult.Success(capped.size)
     }
 
@@ -560,13 +574,16 @@ class TelefamAuthRepository(
     }
 
     private fun markSessionProfileCompleted(session: ActiveSession) {
+        val latest = restoreSession()
+            ?.takeIf { it.email.equals(session.email, ignoreCase = true) }
+            ?: session
         val json = JSONObject().apply {
-            put("email", session.email)
-            put("access", session.accessToken)
-            put("refresh", session.refreshToken)
+            put("email", latest.email)
+            put("access", latest.accessToken)
+            put("refresh", latest.refreshToken)
             put("profile_completed", true)
-            put("device_fingerprint", session.deviceFingerprint)
-            if (session.userId.isNotBlank()) put("user_id", session.userId)
+            put("device_fingerprint", latest.deviceFingerprint)
+            if (latest.userId.isNotBlank()) put("user_id", latest.userId)
         }
         vault.writeEncryptedString(sessionFile, json.toString())
     }
@@ -591,6 +608,10 @@ class TelefamAuthRepository(
     }
 
     private fun persistVerifiedSession(email: String, dto: AuthSessionResponseDto): ActiveSession {
+        val existingUserId = restoreSession()
+            ?.takeIf { it.email.equals(email, ignoreCase = true) }
+            ?.userId
+            .orEmpty()
         val json = JSONObject().apply {
             put("email", email)
             put("access", dto.accessToken)
@@ -598,6 +619,7 @@ class TelefamAuthRepository(
             put("exp", System.currentTimeMillis() / 1000L + dto.expiresInSec)
             put("profile_completed", dto.profileCompleted)
             put("device_fingerprint", dto.deviceFingerprint)
+            if (existingUserId.isNotBlank()) put("user_id", existingUserId)
         }
         vault.writeEncryptedString(sessionFile, json.toString())
         return ActiveSession(
@@ -605,6 +627,7 @@ class TelefamAuthRepository(
             accessToken = dto.accessToken,
             refreshToken = dto.refreshToken,
             profileCompleted = dto.profileCompleted,
+            userId = existingUserId,
             deviceFingerprint = dto.deviceFingerprint
         )
     }

@@ -466,9 +466,6 @@ private fun ContactsUserRow(
     onActionClick: () -> Unit
 ) {
     val tc = LocalTelefamColors.current
-    val avatarBg = if (tc.isDark) TelefamColors.ContactAvatarBgDark else TelefamColors.ContactAvatarBgLight
-    val avatarText = if (tc.isDark) TelefamColors.ContactAvatarTextDark else TelefamColors.ContactAvatarTextLight
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -478,22 +475,7 @@ private fun ContactsUserRow(
             .testTag("contact_row_${user.userId}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(46.dp)
-                .clip(CircleShape)
-                .background(avatarBg),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = user.initials,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = avatarText
-            )
-        }
+        TelefamDiscoverUserAvatar(user = user, modifier = Modifier.size(46.dp))
 
         Spacer(modifier = Modifier.width(12.dp))
 

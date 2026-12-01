@@ -61,7 +61,8 @@ data class DiscoverUser(
     val username: String,
     val country: String,
     val relationshipState: RelationshipState,
-    val suggestionScore: Int = 0
+    val suggestionScore: Int = 0,
+    val avatarBase64: String = ""
 ) {
     val initials: String
         get() {
@@ -201,7 +202,8 @@ class TelefamContactsRepository(
                             username = o.optString("username"),
                             country = o.optString("country"),
                             relationshipState = RelationshipState.fromWire(o.optString("rel")),
-                            suggestionScore = o.optInt("score", 0)
+                            suggestionScore = o.optInt("score", 0),
+                            avatarBase64 = o.optString("avatar")
                         )
                     )
                 }
@@ -228,7 +230,8 @@ class TelefamContactsRepository(
                             username = dto.username,
                             country = dto.country,
                             relationshipState = RelationshipState.fromWire(dto.relationshipState),
-                            suggestionScore = dto.suggestionScore
+                            suggestionScore = dto.suggestionScore,
+                            avatarBase64 = dto.avatarBase64
                         )
                     }
                     if (tab == ContactsTab.ALL && query.isBlank()) {
@@ -476,6 +479,7 @@ class TelefamContactsRepository(
                 put("country", u.country)
                 put("rel", u.relationshipState.name)
                 put("score", u.suggestionScore)
+                put("avatar", u.avatarBase64)
             })
         }
         val gzOut = ByteArrayOutputStream()
@@ -616,7 +620,8 @@ class TelefamContactsRepository(
                             username = dto.username,
                             country = dto.country,
                             relationshipState = RelationshipState.fromWire(dto.relationshipState),
-                            suggestionScore = dto.suggestionScore
+                            suggestionScore = dto.suggestionScore,
+                            avatarBase64 = dto.avatarBase64
                         )
                     }
                     TelefamAuthResult.Success(applyQueuedMutationsLocally(mapped))

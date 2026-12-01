@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/zlib"
 	"context"
+	"encoding/base64"
 	"image"
 	"image/jpeg"
 	_ "image/png"
@@ -205,6 +206,8 @@ func (h *ProfileHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
 	var fullName, username, location, bio, gender, dob, phone string
 	var followersCount, followingCount int
 	bgUploadIDs := make([]string, 0, 5)
+	backgroundImagesBase64 := make([]string, 0, 5)
+	var avatarBase64, avatarUploadID string
 
 	if h.DB != nil {
 		tx, err := h.DB.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
@@ -218,11 +221,12 @@ func (h *ProfileHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
 
 		var encName, encUser, encPhone, encGender, encDob, encLoc, encBio []byte
 		err = tx.QueryRow(ctx, `
-			SELECT encrypted_full_name, encrypted_username, encrypted_phone,
-			       encrypted_gender, encrypted_dob, encrypted_location, encrypted_bio
-			FROM telefam_profiles
-			WHERE account_id = $1::uuid
-		`, accountID).Scan(&encName, &encUser, &encPhone, &encGender, &encDob, &encLoc, &encBio)
+				SELECT encrypted_full_name, encrypted_username, encrypted_phone,
+				       encrypted_gender, encrypted_dob, encrypted_location, encrypted_bio,
+				       COALESCE(avatar_upload_id::text, '')
+				FROM telefam_profiles
+				WHERE account_id = $1::uuid
+			`, accountID).Scan(&encName, &encUser, &encPhone, &encGender, &encDob, &encLoc, &encBio, &avatarUploadID)
 		if err == nil {
 			if b, e := h.Engine.OpenAtRest(encName, []byte("profile:name:v1")); e == nil {
 				fullName = string(b)
@@ -250,37 +254,58 @@ func (h *ProfileHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
 		_ = tx.QueryRow(ctx, `SELECT COUNT(*) FROM telefam_follows WHERE followee_id = $1::uuid`, accountID).Scan(&followersCount)
 		_ = tx.QueryRow(ctx, `SELECT COUNT(*) FROM telefam_follows WHERE follower_id = $1::uuid`, accountID).Scan(&followingCount)
 
+		if avatarUploadID != "" {
+			var fp string
+			var sealed []byte
+			if tx.QueryRow(ctx, `
+					SELECT upload_fingerprint, compressed_encrypted
+					FROM telefam_media_uploads
+					WHERE upload_id = $1::uuid AND account_id = $2::uuid AND media_kind = 'avatar'
+				`, avatarUploadID, accountID).Scan(&fp, &sealed) == nil {
+				if raw := openCompressedMedia(h.Engine, sealed, "avatar:v1:"+fp); len(raw) > 0 {
+					avatarBase64 = base64.StdEncoding.EncodeToString(raw)
+				}
+			}
+		}
+
 		rows, qErr := tx.Query(ctx, `
-			SELECT upload_id::text
-			FROM telefam_profile_backgrounds
-			WHERE account_id = $1::uuid
-			ORDER BY slot_index ASC
-			LIMIT 5
-		`, accountID)
+				SELECT b.upload_id::text, m.upload_fingerprint, m.compressed_encrypted
+				FROM telefam_profile_backgrounds b
+				JOIN telefam_media_uploads m ON m.upload_id = b.upload_id
+				WHERE b.account_id = $1::uuid AND m.account_id = $1::uuid AND m.media_kind = 'background'
+				ORDER BY b.slot_index ASC
+				LIMIT 5
+			`, accountID)
 		if qErr == nil {
 			defer rows.Close()
 			for rows.Next() {
-				var id string
-				if rows.Scan(&id) == nil {
+				var id, fp string
+				var sealed []byte
+				if rows.Scan(&id, &fp, &sealed) == nil {
 					bgUploadIDs = append(bgUploadIDs, id)
+					if raw := openCompressedMedia(h.Engine, sealed, "background:v1:"+fp); len(raw) > 0 {
+						backgroundImagesBase64 = append(backgroundImagesBase64, base64.StdEncoding.EncodeToString(raw))
+					}
 				}
 			}
 		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"status":                "ok",
-		"user_id":               accountID,
-		"full_name":             fullName,
-		"username":              username,
-		"phone_number":          phone,
-		"gender":                gender,
-		"date_of_birth":         dob,
-		"location":              location,
-		"bio":                   bio,
-		"followers_count":       followersCount,
-		"following_count":       followingCount,
-		"background_upload_ids": bgUploadIDs,
+		"status":                   "ok",
+		"user_id":                  accountID,
+		"full_name":                fullName,
+		"username":                 username,
+		"phone_number":             phone,
+		"gender":                   gender,
+		"date_of_birth":            dob,
+		"location":                 location,
+		"bio":                      bio,
+		"followers_count":          followersCount,
+		"following_count":          followingCount,
+		"background_upload_ids":    bgUploadIDs,
+		"avatar_base64":            avatarBase64,
+		"background_images_base64": backgroundImagesBase64,
 	})
 }
 

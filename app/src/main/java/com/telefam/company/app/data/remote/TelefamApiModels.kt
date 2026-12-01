@@ -107,7 +107,8 @@ data class ContactUserDto(
     @Json(name = "username") val username: String,
     @Json(name = "country") val country: String,
     @Json(name = "relationship_state") val relationshipState: String,
-    @Json(name = "suggestion_score") val suggestionScore: Int = 0
+    @Json(name = "suggestion_score") val suggestionScore: Int = 0,
+    @Json(name = "avatar_base64") val avatarBase64: String = ""
 )
 
 @JsonClass(generateAdapter = true)
@@ -152,7 +153,9 @@ data class OwnerProfileResponseDto(
     @Json(name = "bio") val bio: String = "",
     @Json(name = "followers_count") val followersCount: Int = 0,
     @Json(name = "following_count") val followingCount: Int = 0,
-    @Json(name = "background_upload_ids") val backgroundUploadIds: List<String> = emptyList()
+    @Json(name = "background_upload_ids") val backgroundUploadIds: List<String> = emptyList(),
+    @Json(name = "avatar_base64") val avatarBase64: String? = null,
+    @Json(name = "background_images_base64") val backgroundImagesBase64: List<String>? = null
 )
 
 @JsonClass(generateAdapter = true)

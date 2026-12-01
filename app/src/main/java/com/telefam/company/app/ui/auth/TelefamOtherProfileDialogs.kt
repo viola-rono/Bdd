@@ -679,8 +679,6 @@ private fun OtherFollowSheetUserRow(
     onToggle: () -> Unit
 ) {
     val tc = LocalTelefamColors.current
-    val avatarBg = if (tc.isDark) TelefamColors.ContactAvatarBgDark else TelefamColors.ContactAvatarBgLight
-    val avatarText = if (tc.isDark) TelefamColors.ContactAvatarTextDark else TelefamColors.ContactAvatarTextLight
 
     Row(
         modifier = Modifier
@@ -690,19 +688,7 @@ private fun OtherFollowSheetUserRow(
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(avatarBg),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = user.initials,
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                color = avatarText
-            )
-        }
+        TelefamDiscoverUserAvatar(user = user, modifier = Modifier.size(44.dp))
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(

@@ -3,6 +3,7 @@ package com.telefam.company.app
 import android.app.Application
 import com.telefam.company.app.audio.TelefamChatAudioEngine
 import com.telefam.company.app.data.local.TelefamChatDatabase
+import com.telefam.company.app.data.remote.TelefamAuthAuthenticator
 import com.telefam.company.app.data.remote.KlipdropStickerClient
 import com.telefam.company.app.data.remote.TelefamNetworkClient
 import com.telefam.company.app.data.remote.TelefamWebSocketClient
@@ -48,7 +49,17 @@ class TelefamApplication : Application() {
             authRepository.restoreSession()?.deviceFingerprint
                 ?: profiler.collectSnapshot().deviceFingerprint
         }
-        val sharedHttpClient = TelefamNetworkClient.createOkHttpClient(deviceFingerprintProvider)
+        // Keep refresh calls on an independent dispatcher: OkHttp authenticators run on a
+        // request thread, and a burst of expired-token calls must not starve the refresh itself.
+        val refreshApi = TelefamNetworkClient.createAuthApi(
+            deviceFingerprintProvider = deviceFingerprintProvider,
+            sharedClient = TelefamNetworkClient.createOkHttpClient(deviceFingerprintProvider)
+        )
+        val sessionAuthenticator = TelefamAuthAuthenticator { authRepository }
+        val sharedHttpClient = TelefamNetworkClient.createOkHttpClient(
+            deviceFingerprintProvider = deviceFingerprintProvider,
+            authenticator = sessionAuthenticator
+        )
         val api = TelefamNetworkClient.createAuthApi(
             deviceFingerprintProvider = deviceFingerprintProvider,
             sharedClient = sharedHttpClient
@@ -59,7 +70,8 @@ class TelefamApplication : Application() {
             profiler = profiler,
             rateLimiter = rateLimiter,
             vault = vault,
-            mediaSanitizer = mediaSanitizer
+            mediaSanitizer = mediaSanitizer,
+            refreshApi = refreshApi
         )
         contactsRepository = TelefamContactsRepository(
             appContext = this,

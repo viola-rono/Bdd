@@ -115,7 +115,6 @@ class TelefamMediaSanitizer(
             kind = MediaUploadKind.AVATAR,
             crop = MediaCropTransform(scale, offsetXFraction, offsetYFraction)
         ) ?: return null
-        saveCompressedEncryptedAvatar(sanitized.cleanBytes)
         return SanitizedAvatar(
             cleanBytes = sanitized.cleanBytes,
             mimeType = sanitized.mimeType,
@@ -225,6 +224,41 @@ class TelefamMediaSanitizer(
         val gzOut = ByteArrayOutputStream()
         GZIPOutputStream(gzOut).use { it.write(bytes) }
         vault.writeEncryptedString(avatarVaultFile, Base64.getEncoder().encodeToString(gzOut.toByteArray()))
+    }
+
+    fun restoreServerAvatar(base64: String?) {
+        if (base64 == null) return
+        if (base64.isBlank()) {
+            clearCachedAvatar()
+            return
+        }
+        val bytes = decodeRemoteImage(base64) ?: return
+        saveCompressedEncryptedAvatar(bytes)
+    }
+
+    fun restoreServerBackgrounds(base64Images: List<String>?) {
+        if (base64Images == null) return
+        val selected = base64Images.take(5)
+        if (selected.isEmpty()) {
+            saveCompressedEncryptedBackgrounds(emptyList())
+            return
+        }
+        val decoded = selected.map { decodeRemoteImage(it) ?: return }
+        saveCompressedEncryptedBackgrounds(decoded)
+    }
+
+    private fun decodeRemoteImage(base64: String): ByteArray? {
+        if (base64.isBlank() || base64.length > 3_000_000) return null
+        return runCatching {
+            val bytes = Base64.getDecoder().decode(base64)
+            if (bytes.isEmpty() || bytes.size > 2 * 1024 * 1024) return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth > 4096 || bounds.outHeight > 4096) {
+                return null
+            }
+            bytes
+        }.getOrNull()
     }
 
     fun loadCachedAvatarBitmap(): Bitmap? {

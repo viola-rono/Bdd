@@ -1,11 +1,8 @@
 package handler
 
 import (
-	"bytes"
-	"compress/zlib"
 	"context"
 	"encoding/base64"
-	"io"
 	"net/http"
 	"regexp"
 	"strings"
@@ -63,21 +60,8 @@ func isValidUUID(v string) bool {
 }
 
 func (h *UsersHandler) openDecompressedMedia(sealed []byte, aad string) string {
-	if len(sealed) == 0 {
-		return ""
-	}
-	compressed, err := h.Engine.OpenAtRest(sealed, []byte(aad))
-	if err != nil || len(compressed) == 0 {
-		return ""
-	}
-	zr, err := zlib.NewReader(bytes.NewReader(compressed))
-	if err != nil {
-		return ""
-	}
-	defer zr.Close()
-	const maxMediaBytes = 2 * 1024 * 1024
-	plain, err := io.ReadAll(io.LimitReader(zr, maxMediaBytes))
-	if err != nil || len(plain) == 0 {
+	plain := openCompressedMedia(h.Engine, sealed, aad)
+	if len(plain) == 0 {
 		return ""
 	}
 	return base64.StdEncoding.EncodeToString(plain)
@@ -289,21 +273,25 @@ func (h *UsersHandler) GetUserFollows(w http.ResponseWriter, r *http.Request) {
 			my_followers AS (
 				SELECT follower_id FROM telefam_follows WHERE followee_id = $1::uuid
 			)
-			SELECT
-				a.account_id::text,
-				p.encrypted_full_name,
-				p.encrypted_username,
-				p.encrypted_location,
-				CASE
+				SELECT
+					a.account_id::text,
+					p.encrypted_full_name,
+					p.encrypted_username,
+					p.encrypted_location,
+					COALESCE(av.upload_fingerprint, ''),
+					av.compressed_encrypted,
+					CASE
 					WHEN mf.followee_id IS NOT NULL AND mr.follower_id IS NOT NULL THEN 'FRIENDS'
 					WHEN mf.followee_id IS NOT NULL THEN 'FOLLOWING'
 					WHEN mr.follower_id IS NOT NULL THEN 'FOLLOW_BACK'
 					ELSE 'NONE'
 				END AS rel_state
-			FROM telefam_follows f
-			JOIN telefam_accounts a ON `+joinCondition+`
-			JOIN telefam_profiles p ON p.account_id = a.account_id
-			LEFT JOIN my_following mf ON mf.followee_id = a.account_id
+				FROM telefam_follows f
+				JOIN telefam_accounts a ON `+joinCondition+`
+				JOIN telefam_profiles p ON p.account_id = a.account_id
+				LEFT JOIN telefam_media_uploads av
+					ON av.upload_id = p.avatar_upload_id AND av.account_id = a.account_id AND av.media_kind = 'avatar'
+				LEFT JOIN my_following mf ON mf.followee_id = a.account_id
 			LEFT JOIN my_followers mr ON mr.follower_id = a.account_id
 			WHERE a.account_id <> $1::uuid AND a.profile_completed = TRUE
 			  AND NOT EXISTS (
@@ -316,9 +304,10 @@ func (h *UsersHandler) GetUserFollows(w http.ResponseWriter, r *http.Request) {
 		if qErr == nil {
 			defer rows.Close()
 			for rows.Next() {
-				var uid, rel string
+				var uid, avatarFingerprint, rel string
+				var avatarSealed []byte
 				var encName, encUser, encLoc []byte
-				if rows.Scan(&uid, &encName, &encUser, &encLoc, &rel) != nil {
+				if rows.Scan(&uid, &encName, &encUser, &encLoc, &avatarFingerprint, &avatarSealed, &rel) != nil {
 					continue
 				}
 				nameBytes, errN := h.Engine.OpenAtRest(encName, []byte("profile:name:v1"))
@@ -331,12 +320,14 @@ func (h *UsersHandler) GetUserFollows(w http.ResponseWriter, r *http.Request) {
 				if errL == nil {
 					country = string(locBytes)
 				}
+				avatarBase64 := sealedAvatarThumbnailBase64(h.Engine, avatarSealed, avatarFingerprint)
 				users = append(users, ContactUserDto{
 					UserID:            uid,
 					DisplayName:       string(nameBytes),
 					Username:          string(userBytes),
 					Country:           country,
 					RelationshipState: rel,
+					AvatarBase64:      avatarBase64,
 				})
 			}
 		}
