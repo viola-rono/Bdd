@@ -37,7 +37,6 @@ object TelefamNetworkClient {
             .addInterceptor { chain ->
                 val req = chain.request().newBuilder()
                     .header("Accept", "application/json")
-                    .header("Accept-Encoding", "gzip")
                     .header("X-Telefam-Device-FP", deviceFingerprintProvider())
                     .build()
                 chain.proceed(req)

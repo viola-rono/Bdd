@@ -44,11 +44,13 @@ class TelefamApplication : Application() {
         val profiler = TelefamDeviceProfiler(this, vault)
         val rateLimiter = TelefamRateLimitEngine(vault)
         val mediaSanitizer = TelefamMediaSanitizer(this, vault)
-        val sharedHttpClient = TelefamNetworkClient.createOkHttpClient {
-            profiler.collectSnapshot().deviceFingerprint
+        val deviceFingerprintProvider: () -> String = {
+            authRepository.restoreSession()?.deviceFingerprint
+                ?: profiler.collectSnapshot().deviceFingerprint
         }
+        val sharedHttpClient = TelefamNetworkClient.createOkHttpClient(deviceFingerprintProvider)
         val api = TelefamNetworkClient.createAuthApi(
-            deviceFingerprintProvider = { profiler.collectSnapshot().deviceFingerprint },
+            deviceFingerprintProvider = deviceFingerprintProvider,
             sharedClient = sharedHttpClient
         )
         authRepository = TelefamAuthRepository(

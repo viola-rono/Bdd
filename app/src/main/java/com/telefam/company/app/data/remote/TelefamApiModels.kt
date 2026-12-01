@@ -49,7 +49,8 @@ data class AuthSessionResponseDto(
     @Json(name = "access_token") val accessToken: String,
     @Json(name = "refresh_token") val refreshToken: String,
     @Json(name = "expires_in_sec") val expiresInSec: Long,
-    @Json(name = "profile_completed") val profileCompleted: Boolean = false
+    @Json(name = "profile_completed") val profileCompleted: Boolean = false,
+    @Json(name = "device_fingerprint") val deviceFingerprint: String = ""
 )
 
 @JsonClass(generateAdapter = true)
@@ -68,7 +69,8 @@ data class LinkVerifyResponseDto(
     @Json(name = "profile_completed") val profileCompleted: Boolean = false,
     @Json(name = "access_token") val accessToken: String? = null,
     @Json(name = "refresh_token") val refreshToken: String? = null,
-    @Json(name = "expires_in_sec") val expiresInSec: Long? = null
+    @Json(name = "expires_in_sec") val expiresInSec: Long? = null,
+    @Json(name = "device_fingerprint") val deviceFingerprint: String? = null
 )
 
 @JsonClass(generateAdapter = true)

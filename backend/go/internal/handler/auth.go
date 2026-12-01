@@ -68,19 +68,21 @@ type RefreshTokenRequest struct {
 }
 
 type AuthSessionResponse struct {
-	Status           string `json:"status"`
-	AccessToken      string `json:"access_token"`
-	RefreshToken     string `json:"refresh_token"`
-	ExpiresInSec     int64  `json:"expires_in_sec"`
-	ProfileCompleted bool   `json:"profile_completed"`
+	Status            string `json:"status"`
+	AccessToken       string `json:"access_token"`
+	RefreshToken      string `json:"refresh_token"`
+	ExpiresInSec      int64  `json:"expires_in_sec"`
+	ProfileCompleted  bool   `json:"profile_completed"`
+	DeviceFingerprint string `json:"device_fingerprint"`
 }
 
 type LinkVerifyResponse struct {
-	Status           string `json:"status"`
-	ProfileCompleted bool   `json:"profile_completed"`
-	AccessToken      string `json:"access_token,omitempty"`
-	RefreshToken     string `json:"refresh_token,omitempty"`
-	ExpiresInSec     int64  `json:"expires_in_sec,omitempty"`
+	Status            string `json:"status"`
+	ProfileCompleted  bool   `json:"profile_completed"`
+	AccessToken       string `json:"access_token,omitempty"`
+	RefreshToken      string `json:"refresh_token,omitempty"`
+	ExpiresInSec      int64  `json:"expires_in_sec,omitempty"`
+	DeviceFingerprint string `json:"device_fingerprint,omitempty"`
 }
 
 func decodeStrictJSON(r *http.Request, dst any) error {
@@ -418,6 +420,7 @@ func (h *AuthHandler) VerifyLink(w http.ResponseWriter, r *http.Request) {
 		}
 		resp.AccessToken = access
 		resp.RefreshToken = refresh
+		resp.DeviceFingerprint = callerDevFp
 		resp.ExpiresInSec = 900
 	}
 
@@ -545,11 +548,12 @@ func (h *AuthHandler) RefreshSession(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, AuthSessionResponse{
-		Status:           "authenticated",
-		AccessToken:      newAccess,
-		RefreshToken:     newRefresh,
-		ExpiresInSec:     900,
-		ProfileCompleted: profileCompleted,
+		Status:            "authenticated",
+		AccessToken:       newAccess,
+		RefreshToken:      newRefresh,
+		ExpiresInSec:      900,
+		ProfileCompleted:  profileCompleted,
+		DeviceFingerprint: devFp,
 	})
 }
 
@@ -716,11 +720,12 @@ func (h *AuthHandler) verifyAndIssueSession(ctx context.Context, email, otp, dev
 		return AuthSessionResponse{}, false
 	}
 	return AuthSessionResponse{
-		Status:           "authenticated",
-		AccessToken:      access,
-		RefreshToken:     refresh,
-		ExpiresInSec:     900,
-		ProfileCompleted: profileCompleted,
+		Status:            "authenticated",
+		AccessToken:       access,
+		RefreshToken:      refresh,
+		ExpiresInSec:      900,
+		ProfileCompleted:  profileCompleted,
+		DeviceFingerprint: devFp,
 	}, true
 }
 
@@ -769,11 +774,12 @@ func (h *AuthHandler) issueOidcSession(ctx context.Context, email, googleSub, de
 		return AuthSessionResponse{}, err
 	}
 	return AuthSessionResponse{
-		Status:           "authenticated",
-		AccessToken:      access,
-		RefreshToken:     refresh,
-		ExpiresInSec:     900,
-		ProfileCompleted: profileCompleted,
+		Status:            "authenticated",
+		AccessToken:       access,
+		RefreshToken:      refresh,
+		ExpiresInSec:      900,
+		ProfileCompleted:  profileCompleted,
+		DeviceFingerprint: devFp,
 	}, nil
 }
 

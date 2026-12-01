@@ -6,7 +6,7 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import com.telefam.company.app.BuildConfig
+import com.telefam.company.app.R
 import com.telefam.company.app.data.remote.AuthSessionResponseDto
 import com.telefam.company.app.data.remote.GoogleAuthRequestDto
 import com.telefam.company.app.data.remote.HardwarePayloadDto
@@ -47,7 +47,8 @@ data class ActiveSession(
     val accessToken: String,
     val refreshToken: String,
     val profileCompleted: Boolean = false,
-    val userId: String = ""
+    val userId: String = "",
+    val deviceFingerprint: String = ""
 )
 
 data class LinkVerificationOutcome(
@@ -217,7 +218,8 @@ class TelefamAuthRepository(
                                 accessToken = body.accessToken,
                                 refreshToken = body.refreshToken,
                                 expiresInSec = body.expiresInSec ?: 900L,
-                                profileCompleted = body.profileCompleted
+                                profileCompleted = body.profileCompleted,
+                                deviceFingerprint = body.deviceFingerprint.orEmpty()
                             )
                         )
                     } else {
@@ -264,7 +266,7 @@ class TelefamAuthRepository(
     }
 
     suspend fun signInWithGoogle(activityContext: Context): TelefamAuthResult<ActiveSession> {
-        val webClientId = BuildConfig.GOOGLE_WEB_CLIENT_ID.trim()
+        val webClientId = activityContext.getString(R.string.default_web_client_id).trim()
         if (webClientId.isEmpty() || webClientId.startsWith("YOUR_")) {
             return TelefamAuthResult.Failure("An error has occurred. Please try again.")
         }
@@ -451,19 +453,27 @@ class TelefamAuthRepository(
             clientFingerprint = snap.deviceFingerprint,
             hardware = snap.toDto()
         )
-        runCatching { api.verifyGoogle(req) }.fold(
-            onSuccess = { response ->
-                val body = response.body()
-                if (response.isSuccessful && body != null) {
-                    TelefamAuthResult.Success(persistVerifiedSession(email.lowercase(), body))
-                } else {
-                    TelefamAuthResult.Failure("An error has occurred. Please try again.")
-                }
-            },
-            onFailure = {
-                TelefamAuthResult.Failure("An error has occurred. Please try again.")
-            }
-        )
+        val response = try {
+            api.verifyGoogle(req)
+        } catch (error: Exception) {
+            return@withContext TelefamAuthResult.Failure(
+                "Google response processing failed (${error.javaClass.simpleName})."
+            )
+        }
+        if (!response.isSuccessful) {
+            return@withContext TelefamAuthResult.Failure(
+                "Google sign-in server returned HTTP ${response.code()}."
+            )
+        }
+        val body = response.body()
+            ?: return@withContext TelefamAuthResult.Failure("Google sign-in returned an empty session response.")
+        try {
+            TelefamAuthResult.Success(persistVerifiedSession(email.lowercase(), body))
+        } catch (error: Exception) {
+            TelefamAuthResult.Failure(
+                "Google sign-in succeeded, but session storage failed (${error.javaClass.simpleName})."
+            )
+        }
     }
 
     fun restoreSession(): ActiveSession? {
@@ -475,19 +485,24 @@ class TelefamAuthRepository(
             val refresh = obj.optString("refresh")
             val completed = obj.optBoolean("profile_completed", false)
             val userId = obj.optString("user_id", "")
-            if (email.isNotBlank() && access.isNotBlank()) {
+            val deviceFingerprint = obj.optString("device_fingerprint", "")
+            if (email.isNotBlank() && access.isNotBlank() && isValidDeviceFingerprint(deviceFingerprint)) {
                 ActiveSession(
                     email = email,
                     accessToken = access,
                     refreshToken = refresh,
                     profileCompleted = completed,
-                    userId = userId
+                    userId = userId,
+                    deviceFingerprint = deviceFingerprint
                 )
             } else {
                 null
             }
         }.getOrNull()
     }
+
+    private fun isValidDeviceFingerprint(value: String): Boolean =
+        value.length == 64 && value.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }
 
     fun saveSessionUserId(userId: String) {
         val clean = userId.trim()
@@ -550,6 +565,7 @@ class TelefamAuthRepository(
             put("access", session.accessToken)
             put("refresh", session.refreshToken)
             put("profile_completed", true)
+            put("device_fingerprint", session.deviceFingerprint)
             if (session.userId.isNotBlank()) put("user_id", session.userId)
         }
         vault.writeEncryptedString(sessionFile, json.toString())
@@ -581,13 +597,15 @@ class TelefamAuthRepository(
             put("refresh", dto.refreshToken)
             put("exp", System.currentTimeMillis() / 1000L + dto.expiresInSec)
             put("profile_completed", dto.profileCompleted)
+            put("device_fingerprint", dto.deviceFingerprint)
         }
         vault.writeEncryptedString(sessionFile, json.toString())
         return ActiveSession(
             email = email,
             accessToken = dto.accessToken,
             refreshToken = dto.refreshToken,
-            profileCompleted = dto.profileCompleted
+            profileCompleted = dto.profileCompleted,
+            deviceFingerprint = dto.deviceFingerprint
         )
     }
 

@@ -5,6 +5,7 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
+import retrofit2.http.Headers
 import retrofit2.http.POST
 import retrofit2.http.Query
 
@@ -22,6 +23,7 @@ interface TelefamAuthApi {
         @Query("email") email: String
     ): Response<LinkVerifyResponseDto>
 
+    @Headers("Accept-Encoding: identity")
     @POST("v1/auth/google")
     suspend fun verifyGoogle(@Body body: GoogleAuthRequestDto): Response<AuthSessionResponseDto>
 
